@@ -1,0 +1,14 @@
+//! System bindings for Salsola OS.
+//!
+//! Real: the raw syscall ABI (syscall.rs) and read()/write() on an
+//! already-open fd, via the fs_request/IPC protocol (fs_ipc.rs) - enough
+//! for stdio. Still placeholder stubs: everything else (open by path,
+//! process spawn, threads, ...).
+#![deny(unsafe_op_in_unsafe_fn)]
+
+mod common;
+mod fs_ipc;
+pub mod syscall;
+pub use common::*;
+pub use fs_ipc::{read, write};
+pub use syscall::sys_exit;

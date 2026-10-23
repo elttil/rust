@@ -666,8 +666,9 @@ impl Session {
             features.insert("profiler");
         }
 
-        // If zkvm target, generate memcpy, etc.
-        if target.contains("zkvm") {
+        // If zkvm or salsola target, generate memcpy, etc. - neither links
+        // a libc, so there's nothing else to provide these symbols.
+        if target.contains("zkvm") || target.contains("salsola") {
             features.insert("compiler-builtins-mem");
         }
 

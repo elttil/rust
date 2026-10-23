@@ -60,6 +60,10 @@ cfg_select! {
         mod zkvm;
         pub use self::zkvm::*;
     }
+    target_os = "salsola" => {
+        mod salsola;
+        pub use self::salsola::*;
+    }
     _ => {
         mod unsupported;
         pub use self::unsupported::*;

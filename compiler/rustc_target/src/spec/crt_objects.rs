@@ -118,6 +118,18 @@ pub(super) fn post_i686_mingw() -> CrtObjects {
     all("rsend.o")
 }
 
+pub(super) fn pre_salsola() -> CrtObjects {
+    // Rust's own crt0, not the C libc's: it jumps straight to the symbol
+    // rustc generates for `fn main()` instead of into _libc_setup() (which
+    // lives in libc.a, never linked into a Rust binary). See
+    // userland/rust_rt/crt0.s in the main salsola repo.
+    all("/home/pebkac/prj/cos/salsola/sysroot/lib/rust_crt0.o")
+}
+
+pub(super) fn post_salsola() -> CrtObjects {
+    new(&[])
+}
+
 pub(super) fn pre_wasi_self_contained() -> CrtObjects {
     // Use crt1-command.o instead of crt1.o to enable support for new-style
     // commands. See https://reviews.llvm.org/D81689 for more info.

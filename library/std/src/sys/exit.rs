@@ -145,6 +145,7 @@ pub fn exit(code: i32) -> ! {
         }
         target_os = "windows" => unsafe { crate::sys::pal::c::ExitProcess(code as u32) },
         target_os = "xous" => crate::os::xous::ffi::exit(code as u32),
+        target_os = "salsola" => crate::sys::pal::sys_exit(code),
         _ => {
             let _ = code;
             crate::intrinsics::abort_immediate()

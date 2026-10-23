@@ -31,6 +31,10 @@ cfg_select! {
         mod xous;
         pub use xous::*;
     }
+    target_os = "salsola" => {
+        mod salsola;
+        pub use salsola::*;
+    }
     any(target_os = "vexos", target_family = "wasm", target_os = "zkvm", target_os = "trusty") => {
         mod generic;
         pub use generic::*;

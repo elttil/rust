@@ -102,6 +102,7 @@ cfg_select! {
         target_os = "xous",
         target_os = "vexos",
         target_os = "l4re",
+        target_os = "salsola",
     ) => {
         // FIXME: finally remove std support for wasm32-unknown-unknown
         // FIXME: add random data generation to xous
@@ -119,6 +120,7 @@ cfg_select! {
     target_os = "xous",
     target_os = "vexos",
     target_os = "l4re",
+    target_os = "salsola",
 )))]
 pub fn hashmap_random_keys() -> (u64, u64) {
     let mut buf = [0; 16];
