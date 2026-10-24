@@ -31,6 +31,7 @@ use crate::arch::asm;
 
 pub const SYS_EXIT: u64 = 13;
 pub const SYS_IPC_CALL: u64 = 48;
+pub const SYS_MMAP: u64 = 4;
 
 /// Issues one syscall with up to 7 arguments (all this target currently
 /// needs - `SYS_IPC_CALL` is the widest real call, at 7). Unused trailing
@@ -95,6 +96,37 @@ pub unsafe fn sys_ipc_call(
             reply_cap,
             timeout_ms,
             out_reply_len.expose_provenance() as u64,
+        ) as i32
+    }
+}
+
+/// Mirrors `sa_mmap()`/`task_mmap()` (kernel/syscall.c's `syscall_mmap()`):
+/// maps `length` bytes (`addr`/`fd`/`offset` only matter for a real
+/// file-backed mapping - the allocator always passes `addr=0, fd=-1,
+/// offset=0` for a fresh anonymous region) and writes the resulting
+/// address through `out`. Returns the raw `err_t` status in `rax`, same
+/// convention `sys_ipc_call` has - `1` is `ERROR_SUCCESS`
+/// (include/error.h); anything else means `*out` was never written.
+#[inline]
+pub unsafe fn sys_mmap(
+    addr: u64,
+    length: u64,
+    prot: i32,
+    flags: i32,
+    fd: i32,
+    offset: u64,
+    out: *mut u64,
+) -> i32 {
+    unsafe {
+        syscall7(
+            SYS_MMAP,
+            addr,
+            length,
+            prot as u64,
+            flags as u64,
+            fd as i64 as u64,
+            offset,
+            out.expose_provenance() as u64,
         ) as i32
     }
 }

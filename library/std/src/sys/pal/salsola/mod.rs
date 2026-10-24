@@ -8,7 +8,8 @@
 
 mod common;
 mod fs_ipc;
+pub mod mount_table;
 pub mod syscall;
 pub use common::*;
 pub use fs_ipc::{read, write};
-pub use syscall::sys_exit;
+pub use syscall::{sys_exit, sys_mmap};

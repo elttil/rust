@@ -131,6 +131,8 @@ pub mod openbsd;
 pub mod redox;
 #[cfg(target_os = "rtems")]
 pub mod rtems;
+#[cfg(target_os = "salsola")]
+pub mod salsola;
 #[cfg(target_os = "solaris")]
 pub mod solaris;
 #[cfg(target_os = "solid_asp3")]
