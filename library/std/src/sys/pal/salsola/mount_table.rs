@@ -9,7 +9,7 @@
 //!
 //! Parses the same wire format userland/libc/mount_table.c's
 //! `mount_table_init_from_blob()` does: NUL-separated
-//! `"<prefix>=<fd>"` entries.
+//! `"<prefix>=<fd>=<flags>"` entries.
 
 use crate::sync::OnceLock;
 
@@ -53,7 +53,14 @@ impl MountTable {
             let Some(eq) = chunk.iter().position(|&b| b == b'=') else {
                 continue;
             };
-            let (prefix, fd_bytes) = (&chunk[..eq], &chunk[eq + 1..]);
+            // "<prefix>=<fd>=<flags>": the flags field is advisory and
+            // unused here, so the fd stops at the next '=' rather than
+            // the whole entry being rejected as unparseable. A C
+            // atoi() stops there on its own, which is why only this
+            // side noticed when the field was added.
+            let rest = &chunk[eq + 1..];
+            let fd_end = rest.iter().position(|&b| b == b'=').unwrap_or(rest.len());
+            let (prefix, fd_bytes) = (&chunk[..eq], &rest[..fd_end]);
             let Ok(prefix) = core::str::from_utf8(prefix) else {
                 continue;
             };
