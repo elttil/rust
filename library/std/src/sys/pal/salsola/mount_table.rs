@@ -90,6 +90,26 @@ impl MountTable {
         }
         best.map(|(fd, len)| (fd, &path[len..]))
     }
+
+    /// The allocator every allocation in this process is charged against,
+    /// or `ALLOC_FD_NONE` when it was given none.
+    ///
+    /// An exact match, never `resolve()`, which is a longest-prefix
+    /// router: in any process that also holds a `/` mount, resolving
+    /// "/mem/self" answers with the root filesystem's fd instead, and the
+    /// allocator becomes a directory that fails every allocation. A
+    /// capability name is a name, not a path prefix - libc's
+    /// `sa_adopt_default_allocator()` matches it with `strcmp` for the
+    /// same reason.
+    #[stable(feature = "rust1", since = "1.0.0")]
+    pub fn default_allocator(&self) -> u64 {
+        for (prefix, fd) in &self.entries {
+            if prefix == "/mem/self" {
+                return *fd as u64;
+            }
+        }
+        super::syscall::ALLOC_FD_NONE
+    }
 }
 
 static MOUNT_TABLE: OnceLock<MountTable> = OnceLock::new();

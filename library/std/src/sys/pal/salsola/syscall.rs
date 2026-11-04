@@ -33,6 +33,11 @@ pub const SYS_EXIT: u64 = 13;
 pub const SYS_IPC_CALL: u64 = 48;
 pub const SYS_MMAP: u64 = 4;
 
+/// `SYS_MMAP`'s allocator argument, meaning "no allocator named" - the
+/// mapping is charged to nobody and bounded by nothing. Matches
+/// `ALLOC_FD_NONE` in include/syscalls.h; see MEMORY_CAPABILITIES.md.
+pub const ALLOC_FD_NONE: u64 = u64::MAX;
+
 /// Issues one syscall with up to 7 arguments (all this target currently
 /// needs - `SYS_IPC_CALL` is the widest real call, at 7). Unused trailing
 /// arguments must still be passed (as 0) by the caller; there's no variadic
@@ -69,6 +74,54 @@ pub unsafe fn syscall7(num: u64, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5
     ret
 }
 
+/// Eight arguments rather than seven. `args[7]` is `r13` (see
+/// `syscall_dispatch` in kernel/syscall.c, and libc's own `syscall_long`,
+/// which loads the same register). Anything above `args[6]` is left
+/// untouched by `syscall7`, so a syscall that reads one of those slots has
+/// to come through here or it gets whatever the caller's register held.
+#[inline]
+pub unsafe fn syscall8(
+    num: u64,
+    a0: u64,
+    a1: u64,
+    a2: u64,
+    a3: u64,
+    a4: u64,
+    a5: u64,
+    a6: u64,
+    a7: u64,
+) -> u64 {
+    let ret: u64;
+    unsafe {
+        // `rbx` can't be a direct asm operand - LLVM reserves it for its own
+        // register allocation - so it's saved/restored by hand around the
+        // trap instead, the same workaround every "needs ebx/rbx" inline-asm
+        // user on x86 needs (e.g. cpuid wrappers). Nothing on the other side
+        // of `syscall` touches the user stack (see this module's doc
+        // comment - the kernel switches to its own stack via `gs:0x70`), so
+        // the pushed value survives the round trip undisturbed.
+        asm!(
+            "push rbx",
+            "mov rbx, {a2}",
+            "syscall",
+            "pop rbx",
+            a2 = in(reg) a2,
+            in("rdi") num,
+            in("rsi") a0,
+            in("rdx") a1,
+            in("r8") a3,
+            in("r9") a4,
+            in("r10") a5,
+            in("r12") a6,
+            in("r13") a7,
+            lateout("rax") ret,
+            out("rcx") _,
+            out("r11") _,
+        );
+    }
+    ret
+}
+
 /// Mirrors `sa_ipc_call()` (userland/libc/unistd/sa_ipc_call.c) exactly:
 /// mints a one-shot reply channel, sends `req` over `fd` with it attached,
 /// blocks for a reply into `reply` (up to `timeout_ms`), tears the reply
@@ -87,7 +140,7 @@ pub unsafe fn sys_ipc_call(
     out_reply_len: *mut u64,
 ) -> i32 {
     unsafe {
-        syscall7(
+        syscall8(
             SYS_IPC_CALL,
             fd,
             req.expose_provenance() as u64,
@@ -96,6 +149,12 @@ pub unsafe fn sys_ipc_call(
             reply_cap,
             timeout_ms,
             out_reply_len.expose_provenance() as u64,
+            // The reply channel this mints kernel-side is kernel memory,
+            // so it names the allocator paying for it the way every other
+            // allocation does. A channel may name none only before any
+            // allocator exists, which is long before any Rust process
+            // runs - see CHANNEL_ALLOCATORS.md.
+            crate::sys::mount_table::mount_table().default_allocator(),
         ) as i32
     }
 }
@@ -118,7 +177,7 @@ pub unsafe fn sys_mmap(
     out: *mut u64,
 ) -> i32 {
     unsafe {
-        syscall7(
+        syscall8(
             SYS_MMAP,
             addr,
             length,
@@ -127,6 +186,7 @@ pub unsafe fn sys_mmap(
             fd as i64 as u64,
             offset,
             out.expose_provenance() as u64,
+            ALLOC_FD_NONE,
         ) as i32
     }
 }
