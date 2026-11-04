@@ -92,7 +92,7 @@ impl MountTable {
     }
 
     /// The allocator every allocation in this process is charged against,
-    /// or `ALLOC_FD_NONE` when it was given none.
+    /// or `NO_ALLOCATOR` when it was given none.
     ///
     /// An exact match, never `resolve()`, which is a longest-prefix
     /// router: in any process that also holds a `/` mount, resolving
@@ -108,8 +108,29 @@ impl MountTable {
                 return *fd as u64;
             }
         }
-        super::syscall::ALLOC_FD_NONE
+        super::syscall::NO_ALLOCATOR
     }
+}
+
+/// `MountTable::default_allocator()` read straight from the blob, without
+/// allocating, for the allocator's own mmap.
+pub(crate) fn blob_default_allocator() -> u64 {
+    for chunk in mounts_blob().split(|&b| b == 0) {
+        let Some(rest) = chunk.strip_prefix(b"/mem/self=") else {
+            continue;
+        };
+        let digits = rest.iter().take_while(|b| b.is_ascii_digit());
+        let mut fd: u64 = 0;
+        let mut any = false;
+        for &b in digits {
+            fd = fd * 10 + u64::from(b - b'0');
+            any = true;
+        }
+        if any {
+            return fd;
+        }
+    }
+    super::syscall::NO_ALLOCATOR
 }
 
 static MOUNT_TABLE: OnceLock<MountTable> = OnceLock::new();

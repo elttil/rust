@@ -33,10 +33,9 @@ pub const SYS_EXIT: u64 = 13;
 pub const SYS_IPC_CALL: u64 = 48;
 pub const SYS_MMAP: u64 = 4;
 
-/// `SYS_MMAP`'s allocator argument, meaning "no allocator named" - the
-/// mapping is charged to nobody and bounded by nothing. Matches
-/// `ALLOC_FD_NONE` in include/syscalls.h; see MEMORY_CAPABILITIES.md.
-pub const ALLOC_FD_NONE: u64 = u64::MAX;
+/// What a process holding no allocator names: no fd has this number, so
+/// the kernel refuses it. Matches libc's `SA_NO_ALLOCATOR`.
+pub const NO_ALLOCATOR: u64 = u64::MAX;
 
 /// Issues one syscall with up to 7 arguments (all this target currently
 /// needs - `SYS_IPC_CALL` is the widest real call, at 7). Unused trailing
@@ -186,7 +185,9 @@ pub unsafe fn sys_mmap(
             fd as i64 as u64,
             offset,
             out.expose_provenance() as u64,
-            ALLOC_FD_NONE,
+            // From the raw blob: building the MountTable allocates, so the
+            // first call here runs before it exists.
+            crate::sys::mount_table::blob_default_allocator(),
         ) as i32
     }
 }
