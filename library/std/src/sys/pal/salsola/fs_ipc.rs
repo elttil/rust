@@ -11,6 +11,8 @@
 //! doesn't do yet.
 
 use crate::io;
+use crate::sync::Mutex;
+use crate::sync::atomic::{AtomicU64, Ordering};
 
 use super::syscall::{sys_channel, sys_close, sys_ipc_recv, sys_ipc_send};
 
@@ -61,16 +63,11 @@ const ERROR_SUCCESS: i32 = 1;
 
 // Same counter role as async_fs.c's `next_request_id` - just needs to be
 // unique among requests outstanding on one connection at a time, not
-// globally unique. Not atomic: this PAL assumes a single thread (see
-// `singlethread: true` in the target spec) - revisit if that ever changes.
-static mut NEXT_REQUEST_ID: u64 = 1;
+// globally unique.
+static NEXT_REQUEST_ID: AtomicU64 = AtomicU64::new(1);
 
 fn next_request_id() -> u64 {
-    unsafe {
-        let id = NEXT_REQUEST_ID;
-        NEXT_REQUEST_ID = id.wrapping_add(1);
-        id
-    }
+    NEXT_REQUEST_ID.fetch_add(1, Ordering::Relaxed)
 }
 
 /// Sends `req` over `fd` with a fresh reply channel attached and waits for
@@ -134,6 +131,10 @@ pub fn write(fd: i32, buf: &[u8]) -> io::Result<usize> {
         data: [0; FS_DATA_MAX],
     };
 
+    // Stdout and stderr are locked separately, and both land here.
+    static BUFFERS: Mutex<()> = Mutex::new(());
+    let _buffers = BUFFERS.lock().unwrap_or_else(|e| e.into_inner());
+
     unsafe {
         let req = &raw mut REQ;
         let reply = &raw mut REPLY;
@@ -179,6 +180,9 @@ pub fn read(fd: i32, buf: &mut [u8]) -> io::Result<usize> {
         length: 0,
         data: [0; FS_DATA_MAX],
     };
+
+    static BUFFERS: Mutex<()> = Mutex::new(());
+    let _buffers = BUFFERS.lock().unwrap_or_else(|e| e.into_inner());
 
     unsafe {
         let req = &raw mut REQ;

@@ -118,6 +118,14 @@ cfg_select! {
             set_name_wide, sleep, yield_now,
         };
     }
+    target_os = "salsola" => {
+        mod salsola;
+        pub use salsola::{DEFAULT_MIN_STACK_SIZE, Thread, available_parallelism, sleep, yield_now};
+
+        #[expect(dead_code)]
+        mod unsupported;
+        pub use unsupported::{current_os_id, set_name};
+    }
     target_os = "xous" => {
         mod xous;
         pub use xous::{DEFAULT_MIN_STACK_SIZE, Thread, available_parallelism, sleep, yield_now};
