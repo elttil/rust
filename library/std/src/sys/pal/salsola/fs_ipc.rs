@@ -12,15 +12,21 @@
 
 use crate::io;
 
-use super::syscall::sys_ipc_call;
+use super::syscall::{sys_channel, sys_close, sys_ipc_recv, sys_ipc_send};
 
 // include/sys/fsproto.h.
 const FS_DATA_MAX: usize = 32704;
 const FS_OP_READ: i32 = 2;
 const FS_OP_WRITE: i32 = 3;
+// At the connection's own position, which the server advances. The only
+// offset a pipe, socket or terminal accepts.
+const FS_OFFSET_CURSOR: u64 = u64::MAX;
 
 // userland/libc/async_fs.c's FS_REPLY_TIMEOUT_MS.
 const FS_REPLY_TIMEOUT_MS: u64 = 5000;
+
+// include/syscalls.h.
+const TIMEOUT_IPC_DEFAULT: u64 = u64::MAX - 1;
 
 // Mirrors `struct fs_request` field-for-field (including the path/data
 // union, represented here as the larger `data` member - nothing on this
@@ -67,6 +73,40 @@ fn next_request_id() -> u64 {
     }
 }
 
+/// Sends `req` over `fd` with a fresh reply channel attached and waits for
+/// the reply in `reply`. Returns the IPC status, not the operation's.
+unsafe fn call(fd: i32, req: *const FsRequest, reply: *mut FsReply) -> i32 {
+    unsafe {
+        let (status, reader, writer) = sys_channel();
+        if status != ERROR_SUCCESS {
+            return status;
+        }
+        let status = sys_ipc_send(
+            fd,
+            req as *const u8,
+            core::mem::size_of::<FsRequest>() as u64,
+            &writer,
+            1,
+            TIMEOUT_IPC_DEFAULT,
+        );
+        sys_close(writer);
+        if status != ERROR_SUCCESS {
+            sys_close(reader);
+            return status;
+        }
+        let mut reply_len: u64 = 0;
+        let status = sys_ipc_recv(
+            reader,
+            reply as *mut u8,
+            core::mem::size_of::<FsReply>() as u64,
+            &mut reply_len,
+            FS_REPLY_TIMEOUT_MS,
+        );
+        sys_close(reader);
+        status
+    }
+}
+
 pub fn write(fd: i32, buf: &[u8]) -> io::Result<usize> {
     let count = buf.len().min(FS_DATA_MAX);
 
@@ -103,19 +143,10 @@ pub fn write(fd: i32, buf: &[u8]) -> io::Result<usize> {
         (*req).op = FS_OP_WRITE;
         (*req).handle = 0;
         (*req).arg = count as u64;
-        (*req).offset = 0;
+        (*req).offset = FS_OFFSET_CURSOR;
         (&mut (*req).data)[..count].copy_from_slice(&buf[..count]);
 
-        let mut reply_len: u64 = 0;
-        let call_status = sys_ipc_call(
-            fd as u64,
-            req as *const u8,
-            core::mem::size_of::<FsRequest>() as u64,
-            reply as *mut u8,
-            core::mem::size_of::<FsReply>() as u64,
-            FS_REPLY_TIMEOUT_MS,
-            &mut reply_len,
-        );
+        let call_status = call(fd, req, reply);
         if call_status != ERROR_SUCCESS {
             return Err(io::Error::from_raw_os_error(call_status));
         }
@@ -158,18 +189,9 @@ pub fn read(fd: i32, buf: &mut [u8]) -> io::Result<usize> {
         (*req).op = FS_OP_READ;
         (*req).handle = 0;
         (*req).arg = count as u64;
-        (*req).offset = 0;
+        (*req).offset = FS_OFFSET_CURSOR;
 
-        let mut reply_len: u64 = 0;
-        let call_status = sys_ipc_call(
-            fd as u64,
-            req as *const u8,
-            core::mem::size_of::<FsRequest>() as u64,
-            reply as *mut u8,
-            core::mem::size_of::<FsReply>() as u64,
-            FS_REPLY_TIMEOUT_MS,
-            &mut reply_len,
-        );
+        let call_status = call(fd, req, reply);
         if call_status != ERROR_SUCCESS {
             return Err(io::Error::from_raw_os_error(call_status));
         }

@@ -29,16 +29,47 @@
 
 use crate::arch::asm;
 
-pub const SYS_EXIT: u64 = 13;
-pub const SYS_IPC_CALL: u64 = 48;
+pub const SYS_CLOSE: u64 = 1;
 pub const SYS_MMAP: u64 = 4;
+pub const SYS_EXIT: u64 = 13;
+pub const SYS_CHANNEL: u64 = 27;
+pub const SYS_IPC_SEND: u64 = 95;
+pub const SYS_IPC_RECV: u64 = 96;
+
+// include/error.h.
+const ERROR_RESTART: i32 = 50;
+
+// include/syscalls.h.
+const TIMEOUT_IPC_FOREVER: u64 = u64::MAX;
+const TIMEOUT_IPC_DEFAULT: u64 = u64::MAX - 1;
+const TIMEOUT_DEFAULT_SEC: i64 = -1;
+
+// include/sys/time.h's struct timespec.
+#[repr(C)]
+struct Timespec {
+    tv_sec: i64,
+    tv_nsec: i64,
+}
+
+/// libc's conversion of a `u64` ms timeout: a null pointer is forever.
+fn timeout_from_ms(ms: u64, ts: &mut Timespec) -> u64 {
+    if ms == TIMEOUT_IPC_FOREVER {
+        return 0;
+    }
+    *ts = if ms == TIMEOUT_IPC_DEFAULT {
+        Timespec { tv_sec: TIMEOUT_DEFAULT_SEC, tv_nsec: 0 }
+    } else {
+        Timespec { tv_sec: (ms / 1000) as i64, tv_nsec: ((ms % 1000) * 1_000_000) as i64 }
+    };
+    (&raw mut *ts).expose_provenance() as u64
+}
 
 /// What a process holding no allocator names: no fd has this number, so
 /// the kernel refuses it. Matches libc's `SA_NO_ALLOCATOR`.
 pub const NO_ALLOCATOR: u64 = u64::MAX;
 
-/// Issues one syscall with up to 7 arguments (all this target currently
-/// needs - `SYS_IPC_CALL` is the widest real call, at 7). Unused trailing
+/// Issues one syscall with up to 7 arguments (`syscall8` below covers the
+/// wider ones). Unused trailing
 /// arguments must still be passed (as 0) by the caller; there's no variadic
 /// convenience here, to keep the register wiring above fully explicit.
 #[inline]
@@ -121,40 +152,94 @@ pub unsafe fn syscall8(
     ret
 }
 
-/// Mirrors `sa_ipc_call()` (userland/libc/unistd/sa_ipc_call.c) exactly:
-/// mints a one-shot reply channel, sends `req` over `fd` with it attached,
-/// blocks for a reply into `reply` (up to `timeout_ms`), tears the reply
-/// channel down. Returns the IPC round trip's own status - a successful
-/// return here says nothing about whether the *operation* succeeded, only
-/// that a reply was received; the reply's own status field (first field of
-/// every `fs_reply`) is the thing that actually answers that.
+/// Returns `(status, reader, writer)`; the ods are only valid on
+/// `ERROR_SUCCESS`.
 #[inline]
-pub unsafe fn sys_ipc_call(
-    fd: u64,
-    req: *const u8,
-    req_len: u64,
-    reply: *mut u8,
-    reply_cap: u64,
-    timeout_ms: u64,
-    out_reply_len: *mut u64,
-) -> i32 {
-    unsafe {
-        syscall8(
-            SYS_IPC_CALL,
-            fd,
-            req.expose_provenance() as u64,
-            req_len,
-            reply.expose_provenance() as u64,
-            reply_cap,
-            timeout_ms,
-            out_reply_len.expose_provenance() as u64,
-            // The reply channel this mints kernel-side is kernel memory,
-            // so it names the allocator paying for it the way every other
-            // allocation does. A channel may name none only before any
-            // allocator exists, which is long before any Rust process
-            // runs - see CHANNEL_ALLOCATORS.md.
+pub unsafe fn sys_channel() -> (i32, i32, i32) {
+    let mut reader: i32 = -1;
+    let mut writer: i32 = -1;
+    let status = unsafe {
+        syscall7(
+            SYS_CHANNEL,
+            (&raw mut reader).expose_provenance() as u64,
+            (&raw mut writer).expose_provenance() as u64,
             crate::sys::mount_table::mount_table().default_allocator(),
+            0,
+            0,
+            0,
+            0,
         ) as i32
+    };
+    (status, reader, writer)
+}
+
+#[inline]
+pub unsafe fn sys_close(od: i32) -> i32 {
+    unsafe { syscall7(SYS_CLOSE, od as i64 as u64, 0, 0, 0, 0, 0, 0) as i32 }
+}
+
+/// Mirrors libc's `sa_ipc_send()`, including its `ERROR_RESTART` loop.
+#[inline]
+pub unsafe fn sys_ipc_send(
+    od: i32,
+    buf: *const u8,
+    len: u64,
+    ods: *const i32,
+    od_count: u64,
+    timeout: u64,
+) -> i32 {
+    let mut sent: u64 = 0;
+    let mut left = Timespec { tv_sec: 0, tv_nsec: 0 };
+    let left_addr = timeout_from_ms(timeout, &mut left);
+    loop {
+        let status = unsafe {
+            syscall7(
+                SYS_IPC_SEND,
+                od as i64 as u64,
+                buf.expose_provenance() as u64,
+                len,
+                ods.expose_provenance() as u64,
+                od_count,
+                (&raw mut sent).expose_provenance() as u64,
+                left_addr,
+            ) as i32
+        };
+        if status != ERROR_RESTART {
+            return status;
+        }
+    }
+}
+
+/// Mirrors libc's `sa_ipc_recv()` with no od capacity, including its
+/// `ERROR_RESTART` loop.
+#[inline]
+pub unsafe fn sys_ipc_recv(
+    od: i32,
+    buf: *mut u8,
+    cap: u64,
+    out_len: *mut u64,
+    timeout: u64,
+) -> i32 {
+    let mut count: u64 = 0;
+    let mut left = Timespec { tv_sec: 0, tv_nsec: 0 };
+    let left_addr = timeout_from_ms(timeout, &mut left);
+    loop {
+        let status = unsafe {
+            syscall8(
+                SYS_IPC_RECV,
+                od as i64 as u64,
+                buf.expose_provenance() as u64,
+                cap,
+                out_len.expose_provenance() as u64,
+                0,
+                0,
+                (&raw mut count).expose_provenance() as u64,
+                left_addr,
+            ) as i32
+        };
+        if status != ERROR_RESTART {
+            return status;
+        }
     }
 }
 
@@ -163,7 +248,7 @@ pub unsafe fn sys_ipc_call(
 /// file-backed mapping - the allocator always passes `addr=0, fd=-1,
 /// offset=0` for a fresh anonymous region) and writes the resulting
 /// address through `out`. Returns the raw `err_t` status in `rax`, same
-/// convention `sys_ipc_call` has - `1` is `ERROR_SUCCESS`
+/// convention `sys_ipc_send` has - `1` is `ERROR_SUCCESS`
 /// (include/error.h); anything else means `*out` was never written.
 #[inline]
 pub unsafe fn sys_mmap(
