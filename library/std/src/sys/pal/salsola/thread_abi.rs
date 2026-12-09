@@ -13,8 +13,8 @@ const SYS_FUTEX_WAIT: u64 = 97;
 
 // include/error.h.
 pub const ERROR_SUCCESS: i32 = 1;
-pub const ERROR_TIMEOUT: i32 = 44;
-const ERROR_RESTART: i32 = 50;
+pub const ERROR_TIMEOUT: i32 = 36;
+const ERROR_RESTART: i32 = 42;
 
 #[repr(C)]
 pub struct Timespec {

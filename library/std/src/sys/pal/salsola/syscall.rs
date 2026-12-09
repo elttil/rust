@@ -37,7 +37,7 @@ pub const SYS_IPC_SEND: u64 = 95;
 pub const SYS_IPC_RECV: u64 = 96;
 
 // include/error.h.
-const ERROR_RESTART: i32 = 50;
+const ERROR_RESTART: i32 = 42;
 
 // include/syscalls.h.
 const TIMEOUT_IPC_FOREVER: u64 = u64::MAX;
