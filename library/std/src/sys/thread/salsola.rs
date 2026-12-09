@@ -2,7 +2,7 @@ use crate::mem::ManuallyDrop;
 use crate::num::NonZero;
 use crate::sync::atomic::{AtomicU32, Ordering};
 use crate::sys::pal::mount_table::mount_table;
-use crate::sys::pal::syscall::{sys_close, sys_mmap};
+use crate::sys::pal::syscall::{ERROR_NO_ALLOCATOR, sys_close, sys_mmap};
 use crate::sys::pal::thread_abi::{self, ERROR_SUCCESS, ThreadStart, Timespec};
 use crate::sys::pal::tls;
 use crate::thread::ThreadInit;
@@ -100,8 +100,10 @@ impl Thread {
             stack: top.addr() as u64,
             fsbase,
         };
-        let (status, od, _tid) =
-            unsafe { thread_abi::thread_create(&thread_start, mount_table().default_allocator()) };
+        let (status, od, _tid) = match mount_table().default_allocator() {
+            Some(allocator) => unsafe { thread_abi::thread_create(&thread_start, allocator) },
+            None => (ERROR_NO_ALLOCATOR, -1, 0),
+        };
         if status != ERROR_SUCCESS {
             unsafe {
                 drop(Box::from_raw(start));

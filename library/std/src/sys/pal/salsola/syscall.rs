@@ -38,6 +38,7 @@ pub const SYS_IPC_RECV: u64 = 96;
 
 // include/error.h.
 const ERROR_RESTART: i32 = 42;
+pub const ERROR_NO_ALLOCATOR: i32 = 43;
 
 // include/syscalls.h.
 const TIMEOUT_IPC_FOREVER: u64 = u64::MAX;
@@ -63,10 +64,6 @@ fn timeout_from_ms(ms: u64, ts: &mut Timespec) -> u64 {
     };
     (&raw mut *ts).expose_provenance() as u64
 }
-
-/// What a process holding no allocator names: no fd has this number, so
-/// the kernel refuses it. Matches libc's `SA_NO_ALLOCATOR`.
-pub const NO_ALLOCATOR: u64 = u64::MAX;
 
 /// Issues one syscall with up to 7 arguments (`syscall8` below covers the
 /// wider ones). Unused trailing
@@ -158,12 +155,15 @@ pub unsafe fn syscall8(
 pub unsafe fn sys_channel() -> (i32, i32, i32) {
     let mut reader: i32 = -1;
     let mut writer: i32 = -1;
+    let Some(allocator) = crate::sys::mount_table::mount_table().default_allocator() else {
+        return (ERROR_NO_ALLOCATOR, reader, writer);
+    };
     let status = unsafe {
         syscall7(
             SYS_CHANNEL,
             (&raw mut reader).expose_provenance() as u64,
             (&raw mut writer).expose_provenance() as u64,
-            crate::sys::mount_table::mount_table().default_allocator(),
+            allocator,
             0,
             0,
             0,
@@ -260,6 +260,11 @@ pub unsafe fn sys_mmap(
     offset: u64,
     out: *mut u64,
 ) -> i32 {
+    // From the raw blob: building the MountTable allocates, so the first
+    // call here runs before it exists.
+    let Some(allocator) = crate::sys::mount_table::blob_default_allocator() else {
+        return ERROR_NO_ALLOCATOR;
+    };
     unsafe {
         syscall8(
             SYS_MMAP,
@@ -270,9 +275,7 @@ pub unsafe fn sys_mmap(
             fd as i64 as u64,
             offset,
             out.expose_provenance() as u64,
-            // From the raw blob: building the MountTable allocates, so the
-            // first call here runs before it exists.
-            crate::sys::mount_table::blob_default_allocator(),
+            allocator,
         ) as i32
     }
 }
