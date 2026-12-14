@@ -122,8 +122,9 @@ pub(super) fn pre_salsola() -> CrtObjects {
     // Rust's own crt0, not the C libc's: it jumps straight to the symbol
     // rustc generates for `fn main()` instead of into _libc_setup() (which
     // lives in libc.a, never linked into a Rust binary). See
-    // userland/rust_rt/crt0.s in the main salsola repo.
-    all("/home/pebkac/prj/cos/salsola/sysroot/lib/rust_crt0.o")
+    // userland/rust_rt/crt0.s in the main salsola repo. Found by name in
+    // the directory the crate's build names with `-L native=`.
+    all("rust_crt0.o")
 }
 
 pub(super) fn post_salsola() -> CrtObjects {
